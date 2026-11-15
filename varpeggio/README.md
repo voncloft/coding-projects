@@ -129,6 +129,10 @@ metronome clicks still use the separate internal piano output.
 
 ## Changelog
 
+### 0.2.49 — 2026-11-15
+
+- Fixed the blank transport BPM field on newer Qt/KDE setups. The tempo stays visible and directly editable, with the same plus and minus controls.
+
 ### 0.2.48 — 2026-10-30
 
 - Support OpenCV 5, including the geometry module used by PDF staff and note detection, while retaining compatibility with OpenCV 4.

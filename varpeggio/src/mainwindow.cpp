@@ -76,7 +76,7 @@
 #include <limits>
 
 #ifndef VARPEGGIO_VERSION
-#define VARPEGGIO_VERSION "0.2.48"
+#define VARPEGGIO_VERSION "0.2.49"
 #endif
 
 namespace {
@@ -704,21 +704,33 @@ QWidget *MainWindow::buildWorkspace() {
   transport->addWidget(m_playButton);
   transport->addWidget(stop);
   auto *tempoDown = button("−", "tempoButton");
-  m_tempoControl = new QSpinBox;
+  // A styled border on a NoButtons spin box can collapse its editor in Qt 6.
+  // Put the decorative frame on a separate widget and keep the editor native.
+  auto *tempoFrame = new QFrame;
+  tempoFrame->setObjectName("tempoFrame");
+  tempoFrame->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  auto *tempoLayout = new QHBoxLayout(tempoFrame);
+  tempoLayout->setContentsMargins(4, 10, 4, 10);
+  m_tempoControl = new QSpinBox(tempoFrame);
   m_tempoControl->setObjectName("tempoControl");
   m_tempoControl->setRange(30, 260);
   m_tempoControl->setValue(96);
   m_tempoControl->setSuffix(" BPM");
   m_tempoControl->setAlignment(Qt::AlignCenter);
   m_tempoControl->setButtonSymbols(QAbstractSpinBox::NoButtons);
-  m_tempoControl->setFixedWidth(
-      qMax(112, QFontMetrics(QApplication::font()).horizontalAdvance("260 BPM") + 30));
+  m_tempoControl->setFrame(false);
+  m_tempoControl->setAccessibleName(tr("Tempo in beats per minute"));
+  QFont tempoFont = QApplication::font();
+  tempoFont.setWeight(QFont::ExtraBold);
+  tempoFrame->setFixedWidth(
+      qMax(112, QFontMetrics(tempoFont).horizontalAdvance("260 BPM") + 30));
+  tempoLayout->addWidget(m_tempoControl);
   m_tempoControl->setToolTip("Type an exact tempo; changes immediately retime "
                              "sound, live score, and falling notes");
-  auto *tempoUp = button("＋", "tempoButton");
+  auto *tempoUp = button("+", "tempoButton");
   transport->addSpacing(7);
   transport->addWidget(tempoDown);
-  transport->addWidget(m_tempoControl);
+  transport->addWidget(tempoFrame, 0, Qt::AlignVCenter);
   transport->addWidget(tempoUp);
   songRow->addLayout(transport);
   m_exportCombo = new QComboBox;
@@ -1290,8 +1302,8 @@ void MainWindow::applyStyle() {
 #scoreHistoryBar::handle:horizontal{width:18px;margin:-5px 0;background:#2d7d70;border:2px solid #ffffff;border-radius:9px}
 #scoreHistoryBar::sub-page:horizontal{background:#9fc9be;border-radius:3px}
 #playButton{min-width:126px;max-width:126px}
-#tempoControl{font-weight:800;background:#fffefa;border:1px solid #dedbd1;border-radius:7px;padding:5px 2px}
-#tempoControl:focus{border-color:#2d7d70}
+#tempoFrame{background:#fffefa;border:1px solid #dedbd1;border-radius:7px}
+#tempoControl{font-weight:800;color:#18312d;background:#fffefa}
 #instrumentCombo,#keyboardToneCombo,#keyboardRangeCombo{color:#31534d;background:#f4f7f3;border:1px solid #cbd4d0;border-radius:6px;padding:4px 7px;font-size:9px}
 #keyboardRangeCombo QAbstractItemView{color:#18312d;background:#fffefa;border:1px solid #9fb7b0;selection-color:white;selection-background-color:#2d7d70;outline:0}
 #volumeLabel{color:#687671;font-size:9px}

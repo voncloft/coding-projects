@@ -15,7 +15,7 @@
 #include <QVBoxLayout>
 
 #ifndef VARPEGGIO_VERSION
-#define VARPEGGIO_VERSION "0.2.48"
+#define VARPEGGIO_VERSION "0.2.49"
 #endif
 
 namespace {

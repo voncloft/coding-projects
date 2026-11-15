@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(VArpeggio VERSION 0.2.48 LANGUAGES CXX)
+project(VArpeggio VERSION 0.2.49 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
