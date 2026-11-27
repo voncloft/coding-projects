@@ -34,6 +34,12 @@ if (!browserApi) {
 
 elements.version.textContent = `v${browserApi.runtime.getManifest().version}`;
 
+// Only pad a complete letter + single digit aisle; keep other departments intact.
+function normalizeDepartment(value) {
+  return String(value ?? "").trim().replace(/^([a-z])([0-9])$/i,
+    (_, letter, digit) => `${letter}0${digit}`);
+}
+
 function getDefaultSettings() {
   return {
     serverBaseUrl: "http://voncloft.shopping.com",
@@ -121,7 +127,7 @@ function applyDetectedData(data, lastDepartment) {
   setFieldValue(elements.item, data.title);
   setFieldValue(elements.price, data.price);
   setFieldValue(elements.itemId, data.itemId);
-  setFieldValue(elements.dept, data.department || lastDepartment);
+  setFieldValue(elements.dept, normalizeDepartment(data.department || lastDepartment));
   setFieldValue(elements.servings, nutrition.servings);
   setFieldValue(elements.calories, nutrition.calories);
   setFieldValue(elements.protein, nutrition.protein);
@@ -166,7 +172,7 @@ function readForm() {
   return {
     item,
     price,
-    dept: String(elements.dept.value || "").trim(),
+    dept: normalizeDepartment(elements.dept.value),
     servings: normalizeOptionalNumber(elements.servings.value, "Servings"),
     protein: normalizeOptionalNumber(elements.protein.value, "Protein"),
     fat: normalizeOptionalNumber(elements.fat.value, "Fat"),

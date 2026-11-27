@@ -28,6 +28,12 @@ if (!browserApi) {
 
 elements.version.textContent = `v${browserApi.runtime.getManifest().version}`;
 
+// Only pad a complete letter + single digit aisle; keep other departments intact.
+function normalizeDepartment(value) {
+  return String(value ?? "").trim().replace(/^([a-z])([0-9])$/i,
+    (_, letter, digit) => `${letter}0${digit}`);
+}
+
 function getDefaultSettings() {
   return {
     serverBaseUrl: "http://voncloft.shopping.com",
@@ -136,6 +142,7 @@ async function refreshCurrentPage() {
 
   try {
     currentPageData = await fetchCurrentPageData();
+    currentPageData.department = normalizeDepartment(currentPageData.department).toUpperCase() || null;
     elements.title.value = currentPageData.title || "";
     elements.price.value = currentPageData.price || "";
     elements.aisle.value = currentPageData.department || "";

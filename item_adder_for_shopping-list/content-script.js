@@ -17,6 +17,12 @@
     return;
   }
 
+  // Only pad a complete letter + single digit aisle; keep other departments intact.
+  function normalizeDepartment(value) {
+    return String(value ?? "").trim().replace(/^([a-z])([0-9])$/i,
+      (_, letter, digit) => `${letter}0${digit}`);
+  }
+
   function parseJson(text) {
     if (!text) {
       return null;
@@ -192,12 +198,12 @@
     for (const pattern of patterns) {
       const match = value.match(pattern);
       if (match && match[1]) {
-        return match[1].toUpperCase();
+        return normalizeDepartment(match[1].toUpperCase());
       }
     }
 
     if (/^[a-z]?\d+[a-z0-9-]*$/i.test(value)) {
-      return value.toUpperCase();
+      return normalizeDepartment(value.toUpperCase());
     }
 
     return null;
@@ -1432,7 +1438,7 @@
     panelElements.item.value = data?.title || "";
     panelElements.price.value = data?.price || "";
     panelElements.itemId.value = data?.itemId || "";
-    panelElements.dept.value = data?.department || lastDepartment || "";
+    panelElements.dept.value = normalizeDepartment(data?.department || lastDepartment);
     panelElements.servings.value = DEFAULT_WEEK_SERVINGS;
     panelElements.calories.value = nutrition.calories || "";
     panelElements.protein.value = nutrition.protein || "";
@@ -1476,7 +1482,7 @@
     return {
       item,
       price,
-      dept: String(panelElements.dept.value || "").trim(),
+      dept: normalizeDepartment(panelElements.dept.value),
       servings: normalizeOptionalNumber(panelElements.servings.value, "Servings"),
       protein: normalizeOptionalNumber(panelElements.protein.value, "Protein"),
       fat: normalizeOptionalNumber(panelElements.fat.value, "Fat"),

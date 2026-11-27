@@ -71,3 +71,13 @@ Thumbs.db
 # Standalone game projects keep their own Git history
 /turnover-golf/.git/
 /voncloft-casino/.git/
+
+# Standalone Firefox add-ons: keep source files in this combined repository
+/shopping-list-browser-addon/.git/
+/item_adder_for_shopping-list/.git/
+
+# Standalone VArpeggio: keep source files in this combined repository
+/varpeggio/.git/
+
+# Independent Lights / Smarthome repository metadata
+Lights/.git/

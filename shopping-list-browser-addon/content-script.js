@@ -13,6 +13,12 @@
     return;
   }
 
+  // Only pad a complete letter + single digit aisle; keep other departments intact.
+  function normalizeDepartment(value) {
+    return String(value ?? "").trim().replace(/^([a-z])([0-9])$/i,
+      (_, letter, digit) => `${letter}0${digit}`);
+  }
+
   function parseJson(text) {
     if (!text) {
       return null;
@@ -40,10 +46,10 @@
       /\blocation(?:\s*[:#-])?\s*([a-z]\d+[a-z0-9-]*)\b/i
     ]) {
       const match = value.match(pattern);
-      if (match) return match[1].toUpperCase();
+      if (match) return normalizeDepartment(match[1].toUpperCase());
     }
     return allowBare && /^[a-z]?\d+[a-z0-9-]*$/i.test(value)
-      ? value.toUpperCase() : null;
+      ? normalizeDepartment(value.toUpperCase()) : null;
   }
 
   function extractAisleFromObject(value, depth = 0, aisleField = false) {

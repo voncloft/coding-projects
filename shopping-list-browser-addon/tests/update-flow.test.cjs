@@ -131,12 +131,12 @@ function background(responder) {
 const baseProduct = { id: '123', name: 'Milk', priceInfo: { currentPrice: { price: 3.25 } } };
 for (const [label, fields, aisle] of [
   ['direct aisle', { aisle: 'a12' }, 'A12'],
-  ['nested aisle', { aisleLocation: { label: 'Aisle A4' } }, 'A4'],
+  ['nested aisle', { aisleLocation: { label: 'Aisle A4' } }, 'A04'],
   ['numeric aisle', { aisle: 12 }, '12'],
-  ['location label', { locationText: 'In B9 aisle' }, 'B9'],
-  ['bare location code', { locationText: 'B9' }, 'B9'],
-  ['location prefix', { shelfLocation: 'Location: B9' }, 'B9'],
-  ['fulfillment label', { fulfillmentOptions: [{ fulfillmentLabel: 'Aisle C5' }] }, 'C5'],
+  ['location label', { locationText: 'In B9 aisle' }, 'B09'],
+  ['bare location code', { locationText: 'B9' }, 'B09'],
+  ['location prefix', { shelfLocation: 'Location: B9' }, 'B09'],
+  ['fulfillment label', { fulfillmentOptions: [{ fulfillmentLabel: 'Aisle C5' }] }, 'C05'],
   ['no aisle', {}, null],
   ['category is not aisle', { category: 'Dairy' }, null],
   ['store number is not aisle', { location: 1234, storeLocation: { zipCode: '46805' } }, null]
@@ -157,14 +157,14 @@ test('live DOM aisle overrides embedded product aisle', async () => {
 });
 test('aria-label and split page text identify an aisle', async () => {
   const node = new Element('span', '', { 'aria-label': 'Aisle C8' });
-  assert.equal((await content({ next: productData(baseProduct), nodes: [node] }).read()).department, 'C8');
-  assert.equal((await content({ next: productData(baseProduct), texts: ['Find it in', 'aisle', 'A7'] }).read()).department, 'A7');
+  assert.equal((await content({ next: productData(baseProduct), nodes: [node] }).read()).department, 'C08');
+  assert.equal((await content({ next: productData(baseProduct), texts: ['Find it in', 'aisle', 'A7'] }).read()).department, 'A07');
 });
 test('location DOM accepts aisle codes but ignores store numbers', async () => {
   const node = new Element('span', 'B9', { 'data-testid': 'product-location' });
   const state = { next: productData(baseProduct), nodes: [node] };
   const page = content(state);
-  assert.equal((await page.read()).department, 'B9');
+  assert.equal((await page.read()).department, 'B09');
   node.textContent = '1234';
   assert.equal((await page.read()).department, null);
 });
@@ -174,12 +174,12 @@ test('only matching search result supplies price and aisle, including a URL frag
     { usItemId: '123', aisle: 'D4', priceInfo: { linePrice: 2.5 } }
   ] }] } } } } };
   const data = await content({ next }).read();
-  assert.equal(data.department, 'D4');
+  assert.equal(data.department, 'D04');
   assert.equal(data.price, '2.50');
 });
 test('JSON-LD price fallback also carries a DOM aisle', async () => {
   const data = await content({ ld: [{ '@type': 'Product', offers: { price: 1.99 } }], texts: ['Aisle E6'] }).read();
-  assert.equal(data.department, 'E6');
+  assert.equal(data.department, 'E06');
   assert.equal(data.source, 'json-ld');
 });
 test('refresh after a store change does not reuse our own previous aisle display', async () => {
@@ -187,7 +187,7 @@ test('refresh after a store change does not reuse our own previous aisle display
   const page = content(state);
   page.button('Edit Price / Aisle').listeners.click();
   await settle();
-  assert.ok(descendants(page.document.documentElement).some(n => n.textContent === 'Aisle: A7'));
+  assert.ok(descendants(page.document.documentElement).some(n => n.textContent === 'Aisle: A07'));
   state.texts = [];
   page.button('Refresh').listeners.click();
   await settle();
@@ -208,7 +208,7 @@ test('on-page update sends the displayed aisle through background to the server'
   page.button('Update Server').listeners.click();
   await settle();
   assert.equal(bg.requests.length, 1);
-  assert.deepEqual(Object.fromEntries(new URLSearchParams(bg.requests[0].body)), { id: '440', updated_value: '3.25', dept: 'A7' });
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(bg.requests[0].body)), { id: '440', updated_value: '3.25', dept: 'A07' });
   assert.equal(bg.requests[0].credentials, 'include');
 });
 test('popup displays and submits the aisle', async () => {
@@ -220,15 +220,15 @@ test('popup displays and submits the aisle', async () => {
     document: { getElementById(id) { return nodes[id] ||= new Element(); } },
     browser: {
       storage: { local: storage() },
-      runtime: { getManifest: () => ({ version: '1.9' }), sendMessage: bg.send, openOptionsPage() {} },
+      runtime: { getManifest: () => JSON.parse(source('manifest.json')), sendMessage: bg.send, openOptionsPage() {} },
       tabs: { async query() { return [{ id: 1, url: pageData.url }]; }, async sendMessage() { return { ...pageData }; } }
     }
   });
   await settle();
-  assert.equal(nodes.aisle.value, 'B8');
+  assert.equal(nodes.aisle.value, 'B08');
   await nodes.saveCurrent.listeners.click();
-  assert.equal(new URLSearchParams(bg.requests[0].body).get('dept'), 'B8');
-  assert.match(nodes.status.textContent, /Aisle B8 saved/);
+  assert.equal(new URLSearchParams(bg.requests[0].body).get('dept'), 'B08');
+  assert.match(nodes.status.textContent, /Aisle B08 saved/);
   pageData.department = null;
   await nodes.refresh.listeners.click();
   assert.equal(nodes.aisle.value, '');
@@ -257,3 +257,13 @@ test('server failure is reported instead of claiming success', async () => {
   const bg = background(() => ({ ok: false, status: 500, async text() { return '{"ok":false}'; } }));
   assert.equal((await bg.send({ type: 'submitServerUpdate', dbId: 440, price: '3.25', department: 'A7' })).ok, false);
 });
+
+for (const [input, expected] of [['A9','A09'], ['A1','A01'], ['A22','A22'], ['A09','A09'], ['A99','A99'], [' b9 ','B09'], ['A9-2','A9-2'], ['A9B','A9B'], ['9','9']]) {
+  test(`background submits normalized aisle ${input}`, async () => {
+    const bg = background();
+    const result = await bg.send({ type: 'submitServerUpdate', dbId: 440, price: '3.25', department: input });
+    assert.equal(result.ok, true);
+    assert.equal(new URLSearchParams(bg.requests[0].body).get('dept'), expected);
+    assert.equal(result.data.department, expected);
+  });
+}

@@ -1,6 +1,6 @@
 # Walmart price and aisle updater
 
-Firefox extension, version 1.9. Updates an existing shopping-list item's price
+Firefox extension, version 1.10. Updates an existing shopping-list item's price
 and aisle from the current Walmart product page. It uses the same aisle formats
 and product fields as the food importer; aisles are stored in `items.department`.
 
@@ -27,7 +27,7 @@ file needs updating instead of claiming the aisle was saved.
 3. After an update, reload the addon and reload any open Walmart tabs.
 
 The popup displays the version. Run `python3 build-extension.py` to build
-`walmart_price_updater-1.9.xpi` in this folder. Firefox's normal signing
+`walmart_price_updater-1.10.xpi` in this folder. Firefox's normal signing
 requirements still apply. No addon is installed by building it.
 
 ## Use
@@ -53,3 +53,10 @@ popup, panel, and request/response checks with mocked browser APIs and no networ
 requests. Run `node --test tests/server.test.cjs` with PHP CLI available for the
 endpoint tests; `PHP_BIN` may specify another PHP-compatible CLI. Server tests
 use a temporary fake database and never connect to the shopping website.
+
+## Aisle formatting
+
+Single-digit aisle codes are padded before display and submission: `A9` becomes
+`A09`, and `A1` becomes `A01`. Codes such as `A22` and `A09` stay unchanged.
+Numeric-only aisles and shelf codes such as `A9-2` keep their existing format.
+No additional server change is required for this padding update.

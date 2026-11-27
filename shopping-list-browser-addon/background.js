@@ -12,6 +12,12 @@
     return;
   }
 
+  // Only pad a complete letter + single digit aisle; keep other departments intact.
+  function normalizeDepartment(value) {
+    return String(value ?? "").trim().replace(/^([a-z])([0-9])$/i,
+      (_, letter, digit) => `${letter}0${digit}`);
+  }
+
   function getDefaultSettings() {
     return {
       serverBaseUrl: "http://voncloft.shopping.com",
@@ -144,7 +150,7 @@
     const body = new URLSearchParams();
     body.set("id", String(dbId));
     body.set("updated_value", String(price));
-    const aisle = String(department ?? "").trim().toUpperCase();
+    const aisle = normalizeDepartment(department).toUpperCase();
     if (aisle) {
       if (!/^[A-Z]?\d+[A-Z0-9-]*$/.test(aisle) || aisle.length > 32) {
         throw new Error("Invalid aisle code.");

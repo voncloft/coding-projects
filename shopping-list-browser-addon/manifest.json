@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "walmart_price_updater",
-  "version": "1.9",
+  "version": "1.10",
   "description": "Update shopping-list prices and product aisles from your normal Walmart Firefox session.",
   "permissions": [
     "activeTab",
