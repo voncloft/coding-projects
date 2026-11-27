@@ -13,7 +13,7 @@ function background() {
   let listener;
   const requests = [];
   const local = storage();
-  vm.runInNewContext(source('background.js'), {
+  vm.runInNewContext(source('nutrition.js') + '\n' + source('background.js'), {
     URL, URLSearchParams,
     browser: { storage: { local }, runtime: { onMessage: { addListener(fn) { listener = fn; } } } },
     async fetch(url, options) {
@@ -45,7 +45,7 @@ test('popup normalizes detected, remembered, and manually typed aisle values', a
   const bg=background();
   const nodes={};
   const data={ok:true,title:'Milk',price:'3.25',itemId:'123',department:'A9',nutrition:{},url:'https://www.walmart.com/ip/Milk/123'};
-  vm.runInNewContext(source('popup.js'), {
+  vm.runInNewContext(source('nutrition.js') + '\n' + source('popup.js'), {
     URL, document:{getElementById(id) { return nodes[id] ||= new Element(); }},
     browser:{
       storage:{local:bg.local}, runtime:{getManifest:()=>JSON.parse(source('manifest.json')),sendMessage:bg.send,openOptionsPage(){}},
@@ -66,12 +66,12 @@ test('on-page panel normalizes aisle extraction and form submission while keepin
   assert.equal(code.split(marker).length,2);
   const context={URL,URLSearchParams,location:{hostname:'www.walmart.com',href:'https://www.walmart.com/ip/Milk/123'},
     browser:{runtime:{onMessage:{addListener(){}}}}};
-  vm.runInNewContext(code.replace(marker,'globalThis.panelTest = { extractAisleCode, readPanelForm, renderPanelData, setPanel(value) { panelElements = value; } };'),context);
+  vm.runInNewContext(source('nutrition.js') + '\n' + code.replace(marker,'globalThis.panelTest = { extractAisleCode, readPanelForm, renderPanelData, setPanel(value) { panelElements = value; } };'),context);
   const api=context.panelTest;
   for(const [input,expected] of [['Aisle A9','A09'],['In A1 aisle','A01'],['Location: A22','A22'],['A09','A09'],['A9-2','A9-2'],['Dairy',null]]) {
     assert.equal(api.extractAisleCode(input),expected);
   }
-  const fields=Object.fromEntries(['item','price','dept','itemId','servings','protein','fat','carbs','calories','fiber','url','sourceRow','sourceLink'].map(key=>[key,new Element()]));
+  const fields=Object.fromEntries(['nonFood','item','price','dept','itemId','servings','protein','fat','carbs','calories','fiber','url','sourceRow','sourceLink'].map(key=>[key,new Element()]));
   api.setPanel(fields);
   api.renderPanelData({title:'Milk',price:'3.25',department:'A9'},'');
   assert.equal(fields.dept.value,'A09');

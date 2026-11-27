@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 root = Path(__file__).resolve().parent
 manifest = json.loads((root / 'manifest.json').read_text())
 files = (
-    'manifest.json', 'background.js', 'content-script.js',
+    'manifest.json', 'nutrition.js', 'background.js', 'content-script.js',
     'popup.html', 'popup.js', 'popup.css',
     'options.html', 'options.js', 'options.css',
 )

@@ -12,6 +12,7 @@ const elements = {
   price: document.getElementById("price"),
   itemId: document.getElementById("itemId"),
   dept: document.getElementById("dept"),
+  nonFood: document.getElementById("nonFood"),
   servings: document.getElementById("servings"),
   calories: document.getElementById("calories"),
   protein: document.getElementById("protein"),
@@ -105,6 +106,7 @@ async function fetchCurrentPageData() {
     }
     return data;
   } catch (error) {
+    await browserApi.tabs.executeScript(tab.id, { file: "nutrition.js" });
     await browserApi.tabs.executeScript(tab.id, { file: "content-script.js" });
   }
 
@@ -128,12 +130,7 @@ function applyDetectedData(data, lastDepartment) {
   setFieldValue(elements.price, data.price);
   setFieldValue(elements.itemId, data.itemId);
   setFieldValue(elements.dept, normalizeDepartment(data.department || lastDepartment));
-  setFieldValue(elements.servings, nutrition.servings);
-  setFieldValue(elements.calories, nutrition.calories);
-  setFieldValue(elements.protein, nutrition.protein);
-  setFieldValue(elements.fat, nutrition.fat);
-  setFieldValue(elements.carbs, nutrition.carbs);
-  setFieldValue(elements.fiber, nutrition.fiber);
+  WalmartNutrition.renderFields(elements, nutrition, WalmartNutrition.isNonFood(data));
   setFieldValue(elements.url, data.url);
 }
 
@@ -173,12 +170,7 @@ function readForm() {
     item,
     price,
     dept: normalizeDepartment(elements.dept.value),
-    servings: normalizeOptionalNumber(elements.servings.value, "Servings"),
-    protein: normalizeOptionalNumber(elements.protein.value, "Protein"),
-    fat: normalizeOptionalNumber(elements.fat.value, "Fat"),
-    carbs: normalizeOptionalNumber(elements.carbs.value, "Carbohydrates"),
-    calories: normalizeOptionalNumber(elements.calories.value, "Calories"),
-    fiber: normalizeOptionalNumber(elements.fiber.value, "Fiber"),
+    ...WalmartNutrition.readFields(elements, normalizeOptionalNumber),
     url
   };
 }
@@ -213,7 +205,9 @@ async function refreshCurrentPage() {
     const data = await fetchCurrentPageData();
     applyDetectedData(data, stored[LAST_DEPARTMENT_KEY]);
 
-    if (data.price) {
+    if (elements.nonFood.checked) {
+      setStatus("Non-food item detected. Nutrition is set to zero.", "good");
+    } else if (data.price) {
       setStatus(`Detected price ${data.price} from ${data.source}.`, "good");
     } else {
       setStatus("Loaded the Walmart page, but no price was detected. You can enter it manually.");
@@ -254,5 +248,6 @@ function openSettingsPage() {
 elements.settings.addEventListener("click", openSettingsPage);
 elements.refresh.addEventListener("click", refreshCurrentPage);
 elements.saveCurrent.addEventListener("click", saveCurrentItem);
+elements.nonFood.addEventListener("change", () => WalmartNutrition.toggleFields(elements));
 
 renderServerSummary().then(refreshCurrentPage);

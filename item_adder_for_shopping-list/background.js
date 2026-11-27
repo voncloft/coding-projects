@@ -187,7 +187,7 @@
     const body = new URLSearchParams();
     const startedAt = Date.now();
 
-    Object.entries(form || {}).forEach(([key, value]) => {
+    Object.entries(WalmartNutrition.forSubmission(form || {})).forEach(([key, value]) => {
       body.set(key, key === "dept" ? normalizeDepartment(value) : value);
     });
     body.set("format", "json");
