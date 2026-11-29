@@ -13,6 +13,7 @@ class QVBoxLayout;
 class EditableLabel;
 class QFrame;
 class QPushButton;
+class QTimer;
 class TodoItemWidget;
 
 class MainWindow : public QMainWindow
@@ -23,11 +24,20 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
 
     void loadTarget(const QString &target);
+    QString currentFile() const;
+    QString noteTitle() const;
+    bool prepareToClose();
+    void editTitle();
+
+signals:
+    void addNoteRequested();
+    void closeNoteRequested();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     struct NoteTheme
@@ -55,13 +65,18 @@ private:
     void updateColorButton(class QPushButton *button, const QColor &color) const;
     QJsonObject themeToJson() const;
     void loadThemeFromJson(const QJsonObject &themeObject);
-    void addItem(const QString &text = {}, bool completed = false, bool focusEditor = false);
+    void addItem(const QString &text = {}, bool completed = false, bool focusEditor = false, bool isLabel = false, int insertion = -1);
+    int insertionIndexAt(const QPoint &globalPosition) const;
+    void showRowContextMenu(const QPoint &globalPosition, TodoItemWidget *item = nullptr);
+    void moveItem(TodoItemWidget *item, int destination);
+    void updateMoveActions();
     void removeItem(TodoItemWidget *item);
     void clearItems();
     void updateWindowTitle();
     void updateStatusMessage(const QString &message = {});
     void markDirty();
     void setDirty(bool dirty);
+    void autosave();
 
     bool maybeSave();
     bool save();
@@ -79,13 +94,13 @@ private:
     QString defaultSavePath() const;
 
     QFrame *m_noteFrame;
-    QPushButton *m_addButton;
-    QPushButton *m_formatButton;
     EditableLabel *m_titleLabel;
     QScrollArea *m_itemsScrollArea;
     QWidget *m_itemsWidget;
     QVBoxLayout *m_noteLayout;
     QVBoxLayout *m_itemsLayout;
+    QFrame *m_dropIndicator;
+    QTimer *m_autosaveTimer;
     QVector<TodoItemWidget *> m_items;
     NoteTheme m_theme;
 

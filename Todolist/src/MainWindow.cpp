@@ -9,6 +9,8 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -21,10 +23,13 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QMenuBar>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPushButton>
 #include <QScreen>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -95,14 +100,17 @@ QString cssColor(const QColor &color)
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_noteFrame(nullptr)
-    , m_addButton(nullptr)
-    , m_formatButton(nullptr)
     , m_titleLabel(nullptr)
     , m_itemsScrollArea(nullptr)
     , m_itemsWidget(nullptr)
     , m_noteLayout(nullptr)
     , m_itemsLayout(nullptr)
+    , m_dropIndicator(nullptr)
+    , m_autosaveTimer(new QTimer(this))
 {
+    m_autosaveTimer->setSingleShot(true);
+    m_autosaveTimer->setInterval(500);
+    connect(m_autosaveTimer, &QTimer::timeout, this, &MainWindow::autosave);
     setupUi();
     setupMenus();
     loadDefaultTheme();
@@ -124,17 +132,127 @@ void MainWindow::loadTarget(const QString &target)
 
     if (info.exists() && info.isDir()) {
         m_suggestedDirectory = info.absoluteFilePath();
-        updateStatusMessage(tr("Create a new list. Save will default to %1").arg(m_suggestedDirectory));
+        updateStatusMessage(tr("Save once to enable autosave. Default folder: %1").arg(m_suggestedDirectory));
     }
+}
+
+QString MainWindow::currentFile() const
+{
+    return m_currentFile;
+}
+
+QString MainWindow::noteTitle() const
+{
+    return displayTitle() + (m_dirty ? QStringLiteral(" *") : QString());
+}
+
+bool MainWindow::prepareToClose()
+{
+    return maybeSave();
+}
+
+void MainWindow::editTitle()
+{
+    m_titleLabel->beginEditing();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (!m_currentFile.isEmpty()) {
-        saveToFile(m_currentFile, false);
+    if (!maybeSave()) {
+        event->ignore();
+        return;
     }
 
     event->accept();
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched != m_itemsWidget && watched != m_itemsScrollArea->viewport()) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (event->type() == QEvent::DragLeave) {
+        m_dropIndicator->hide();
+        return true;
+    }
+    if (event->type() != QEvent::DragEnter && event->type() != QEvent::DragMove
+        && event->type() != QEvent::Drop) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+
+    auto *dropEvent = static_cast<QDropEvent *>(event);
+    auto *item = qobject_cast<TodoItemWidget *>(dropEvent->source());
+    if (!m_items.contains(item) || !dropEvent->mimeData()->hasFormat("application/x-von-todo-row")) {
+        m_dropIndicator->hide();
+        dropEvent->ignore();
+        return true;
+    }
+
+    auto *surface = static_cast<QWidget *>(watched);
+    const QPoint globalPosition = surface->mapToGlobal(dropEvent->position().toPoint());
+    const int insertion = insertionIndexAt(globalPosition);
+    dropEvent->setDropAction(Qt::MoveAction);
+    dropEvent->accept();
+
+    if (event->type() == QEvent::Drop) {
+        m_dropIndicator->hide();
+        const int source = m_items.indexOf(item);
+        moveItem(item, insertion > source ? insertion - 1 : insertion);
+    } else {
+        const int y = insertion < m_items.size()
+            ? m_items[insertion]->geometry().top() - 3
+            : m_items.constLast()->geometry().bottom() + 1;
+        m_dropIndicator->setGeometry(0, qMax(0, y), m_itemsWidget->width(), 3);
+        m_dropIndicator->show();
+        m_dropIndicator->raise();
+
+        // Keep long notes scrollable while a row is dragged near the viewport edge.
+        const QPoint viewportPosition = m_itemsScrollArea->viewport()->mapFromGlobal(globalPosition);
+        auto *scrollBar = m_itemsScrollArea->verticalScrollBar();
+        if (viewportPosition.y() < 28) {
+            scrollBar->setValue(scrollBar->value() - 16);
+        } else if (viewportPosition.y() > m_itemsScrollArea->viewport()->height() - 28) {
+            scrollBar->setValue(scrollBar->value() + 16);
+        }
+    }
+    return true;
+}
+
+int MainWindow::insertionIndexAt(const QPoint &globalPosition) const
+{
+    const int y = m_itemsWidget->mapFromGlobal(globalPosition).y();
+    int insertion = 0;
+    while (insertion < m_items.size() && y >= m_items[insertion]->geometry().center().y()) {
+        ++insertion;
+    }
+    return insertion;
+}
+
+void MainWindow::showRowContextMenu(const QPoint &globalPosition, TodoItemWidget *item)
+{
+    const int insertion = insertionIndexAt(globalPosition);
+    QMenu menu(this);
+    auto *labelAction = menu.addAction(tr("Add Label"));
+    auto *checkboxAction = menu.addAction(tr("Add Checkbox"));
+    if (item) {
+        menu.addSeparator();
+        menu.addActions(item->actions());
+    }
+    menu.addSeparator();
+    menu.addAction(tr("Color Scheme and Fonts..."), this, &MainWindow::openFormatDialog);
+    menu.addAction(tr("Add Note"), this, &MainWindow::addNoteRequested);
+    menu.addAction(tr("Close Note"), this, &MainWindow::closeNoteRequested);
+    auto *listMenu = menu.addMenu(tr("List"));
+    for (QAction *action : menuBar()->actions()) {
+        if (QMenu *submenu = action->menu()) {
+            listMenu->addActions(submenu->actions());
+            listMenu->addSeparator();
+        }
+    }
+    QAction *selected = menu.exec(globalPosition);
+    if (selected == labelAction || selected == checkboxAction) {
+        addItem({}, false, true, selected == labelAction, insertion);
+    }
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event)
@@ -199,37 +317,25 @@ void MainWindow::setupUi()
     m_itemsLayout->setSpacing(10);
     m_itemsLayout->addStretch();
 
+    m_dropIndicator = new QFrame(m_itemsWidget);
+    m_dropIndicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_dropIndicator->hide();
+    m_itemsWidget->setAcceptDrops(true);
+    m_itemsWidget->installEventFilter(this);
+    m_itemsScrollArea->viewport()->setAcceptDrops(true);
+    m_itemsScrollArea->viewport()->installEventFilter(this);
+
     m_itemsScrollArea->setWidget(m_itemsWidget);
-
-    auto *footerLayout = new QHBoxLayout();
-    footerLayout->setContentsMargins(0, 0, 0, 0);
-    footerLayout->setSpacing(12);
-
-    m_formatButton = new QPushButton(tr("Format"), m_noteFrame);
-    m_formatButton->setObjectName(QStringLiteral("formatButton"));
-    m_formatButton->setCursor(Qt::PointingHandCursor);
-    footerLayout->addWidget(m_formatButton);
-    footerLayout->addStretch();
-
-    m_addButton = new QPushButton(tr("Add Checkbox"), m_noteFrame);
-    m_addButton->setObjectName(QStringLiteral("addButton"));
-    m_addButton->setCursor(Qt::PointingHandCursor);
-    footerLayout->addWidget(m_addButton);
 
     m_noteLayout->addWidget(m_titleLabel);
     m_noteLayout->addWidget(m_itemsScrollArea, 1);
-    m_noteLayout->addLayout(footerLayout);
 
     rootLayout->addWidget(m_noteFrame, 1);
 
     setCentralWidget(central);
     statusBar();
-    statusBar()->hide();
+    statusBar()->setSizeGripEnabled(false);
 
-    connect(m_addButton, &QPushButton::clicked, this, [this]() {
-        addItem({}, false, true);
-    });
-    connect(m_formatButton, &QPushButton::clicked, this, &MainWindow::openFormatDialog);
     connect(m_titleLabel, &EditableLabel::valueChanged, this, [this]() {
         markDirty();
         updateWindowTitle();
@@ -265,7 +371,7 @@ void MainWindow::setupMenus()
 
     auto *quitAction = fileMenu->addAction(tr("&Quit"));
     quitAction->setShortcut(QKeySequence::Quit);
-    connect(quitAction, &QAction::triggered, this, &QWidget::close);
+    connect(quitAction, &QAction::triggered, this, [this]() { window()->close(); });
 
     auto *editMenu = menuBar()->addMenu(tr("&Edit"));
 
@@ -274,6 +380,18 @@ void MainWindow::setupMenus()
     connect(addAction, &QAction::triggered, this, [this]() {
         addItem({}, false, true);
     });
+
+    auto *addLabelAction = editMenu->addAction(tr("Add Label"));
+    addLabelAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")));
+    connect(addLabelAction, &QAction::triggered, this, [this]() {
+        addItem({}, false, true, true);
+    });
+    for (QWidget *surface : {static_cast<QWidget *>(this), static_cast<QWidget *>(m_noteFrame), m_itemsWidget}) {
+        surface->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(surface, &QWidget::customContextMenuRequested, this, [this, surface](const QPoint &position) {
+            showRowContextMenu(surface->mapToGlobal(position));
+        });
+    }
 
     auto *uncheckAction = editMenu->addAction(tr("Uncheck All"));
     connect(uncheckAction, &QAction::triggered, this, &MainWindow::uncheckAll);
@@ -284,11 +402,15 @@ void MainWindow::setupMenus()
     auto *formatAction = editMenu->addAction(tr("Format Appearance..."));
     formatAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
     connect(formatAction, &QAction::triggered, this, &MainWindow::openFormatDialog);
+    // Keep keyboard shortcuts available while all visible controls live in the context menu.
+    addActions(fileMenu->actions());
+    addActions(editMenu->actions());
+    menuBar()->hide();
 }
 
 void MainWindow::applyScale()
 {
-    if (!centralWidget() || !m_noteLayout || !m_titleLabel || !m_addButton) {
+    if (!centralWidget() || !m_noteLayout || !m_titleLabel) {
         return;
     }
 
@@ -306,17 +428,10 @@ void MainWindow::applyScale()
     titleFont.setBold(true);
     m_titleLabel->setFont(titleFont);
 
-    QFont addFont = m_addButton->font();
-    addFont.setPointSizeF(m_theme.buttonFontSize * scale);
-    addFont.setBold(true);
-    m_addButton->setFont(addFont);
-    m_addButton->setMinimumSize(qRound(150 * scale), qRound(56 * scale));
 
-    QFont formatFont = m_formatButton->font();
-    formatFont.setPointSizeF(m_theme.buttonFontSize * scale);
-    formatFont.setBold(true);
-    m_formatButton->setFont(formatFont);
-    m_formatButton->setMinimumSize(qRound(118 * scale), qRound(50 * scale));
+    QFont statusFont = statusBar()->font();
+    statusFont.setPointSizeF(10 * scale);
+    statusBar()->setFont(statusFont);
 
     for (TodoItemWidget *item : m_items) {
         item->setScaleFactor(scale);
@@ -325,6 +440,10 @@ void MainWindow::applyScale()
 
 void MainWindow::resizeWindowToFitItems()
 {
+    if (!isWindow()) {
+        m_pendingResizeToFitItems = false;
+        return;
+    }
     if (!centralWidget() || !m_itemsScrollArea || !m_itemsLayout || m_items.isEmpty()) {
         return;
     }
@@ -378,8 +497,6 @@ void MainWindow::resizeWindowToFitItems()
 
 void MainWindow::applyTheme()
 {
-    const QString buttonHover = m_theme.buttonBackground.darker(108).name();
-    const QString buttonPressed = m_theme.buttonBackground.darker(118).name();
     QColor fadedText = m_theme.formForeground;
     fadedText.setAlpha(150);
 
@@ -406,31 +523,11 @@ void MainWindow::applyTheme()
         "  color: %3;"
         "  font-style: italic;"
         "}"
-        "#addButton {"
-        "  background: %4;"
-        "  color: %5;"
-        "  border: 3px solid %5;"
-        "  border-radius: 3px;"
-        "  padding: 12px 16px;"
-        "}"
-        "#addButton:hover { background: %6; }"
-        "#addButton:pressed { background: %7; }"
-        "#formatButton {"
-        "  background: %4;"
-        "  color: %5;"
-        "  border: 3px solid %5;"
-        "  border-radius: 3px;"
-        "  padding: 10px 14px;"
-        "}"
-        "#formatButton:hover { background: %6; }"
-        "#formatButton:pressed { background: %7; }"
     ).arg(m_theme.formBackground.name(),
           m_theme.formForeground.name(),
-          cssColor(fadedText),
-          m_theme.buttonBackground.name(),
-          m_theme.buttonForeground.name(),
-          buttonHover,
-          buttonPressed));
+          cssColor(fadedText)));
+
+    m_dropIndicator->setStyleSheet(QStringLiteral("background: %1; border: none;").arg(m_theme.formForeground.name()));
 
     TodoItemTheme itemTheme;
     itemTheme.formBackground = m_theme.formBackground;
@@ -451,7 +548,7 @@ void MainWindow::applyTheme()
 void MainWindow::openFormatDialog()
 {
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Format Appearance"));
+    dialog.setWindowTitle(tr("Color Scheme and Fonts"));
 
     auto *layout = new QVBoxLayout(&dialog);
     auto *formLayout = new QFormLayout();
@@ -478,8 +575,6 @@ void MainWindow::openFormatDialog()
         });
     };
 
-    addColorControl(tr("Button Background"), QStringLiteral("buttonBackground"), m_theme.buttonBackground);
-    addColorControl(tr("Button Foreground"), QStringLiteral("buttonForeground"), m_theme.buttonForeground);
     addColorControl(tr("Form Background"), QStringLiteral("formBackground"), m_theme.formBackground);
     addColorControl(tr("Form Foreground"), QStringLiteral("formForeground"), m_theme.formForeground);
     addColorControl(tr("Checkbox Background"), QStringLiteral("checkboxBackground"), m_theme.checkboxBackground);
@@ -499,19 +594,6 @@ void MainWindow::openFormatDialog()
         markDirty();
     });
 
-    auto *buttonFontSizeSpin = new QDoubleSpinBox(&dialog);
-    buttonFontSizeSpin->setRange(8.0, 32.0);
-    buttonFontSizeSpin->setDecimals(1);
-    buttonFontSizeSpin->setSingleStep(0.5);
-    buttonFontSizeSpin->setValue(m_theme.buttonFontSize);
-    formLayout->addRow(tr("Button Font Size"), buttonFontSizeSpin);
-    connect(buttonFontSizeSpin, &QDoubleSpinBox::valueChanged, &dialog, [this](double value) {
-        m_theme.buttonFontSize = value;
-        applyTheme();
-        applyScale();
-        markDirty();
-    });
-
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto *saveDefaultButton = buttons->addButton(tr("Set As Default"), QDialogButtonBox::ActionRole);
@@ -525,7 +607,7 @@ void MainWindow::openFormatDialog()
     });
 
     auto *resetButton = buttons->addButton(tr("Reset Built-In Appearance"), QDialogButtonBox::ResetRole);
-    connect(resetButton, &QPushButton::clicked, &dialog, [this, &dialog, formFontSizeSpin, buttonFontSizeSpin]() {
+    connect(resetButton, &QPushButton::clicked, &dialog, [this, &dialog, formFontSizeSpin]() {
         m_theme = NoteTheme{};
         applyTheme();
         applyScale();
@@ -550,7 +632,6 @@ void MainWindow::openFormatDialog()
             }
         }
         formFontSizeSpin->setValue(m_theme.formFontSize);
-        buttonFontSizeSpin->setValue(m_theme.buttonFontSize);
     });
     layout->addWidget(buttons);
 
@@ -703,23 +784,52 @@ void MainWindow::loadThemeFromJson(const QJsonObject &themeObject)
     applyTheme();
 }
 
-void MainWindow::addItem(const QString &text, bool completed, bool focusEditor)
+void MainWindow::addItem(const QString &text, bool completed, bool focusEditor, bool isLabel, int insertion)
 {
-    auto *item = new TodoItemWidget(m_itemsWidget);
+    auto *item = new TodoItemWidget(m_itemsWidget, isLabel);
     item->setText(text);
     item->setCompleted(completed);
 
     connect(item, &TodoItemWidget::changed, this, &MainWindow::markDirty);
     connect(item, &TodoItemWidget::removeRequested, this, &MainWindow::removeItem);
+    connect(item, &TodoItemWidget::moveRequested, this, [this](TodoItemWidget *row, int offset) {
+        moveItem(row, m_items.indexOf(row) + offset);
+    });
+    connect(item, &TodoItemWidget::contextMenuRequested, this, [this](TodoItemWidget *row, const QPoint &position) {
+        showRowContextMenu(position, row);
+    });
 
-    m_items.append(item);
-    m_itemsLayout->insertWidget(m_itemsLayout->count() - 1, item);
+    const int index = insertion < 0 ? m_items.size() : qBound(0, insertion, int(m_items.size()));
+    m_items.insert(index, item);
+    m_itemsLayout->insertWidget(index, item);
+    updateMoveActions();
     applyTheme();
     applyScale();
 
     markDirty();
     if (focusEditor) {
         item->focusEditor();
+    }
+}
+
+void MainWindow::moveItem(TodoItemWidget *item, int destination)
+{
+    const int source = m_items.indexOf(item);
+    if (source < 0 || destination < 0 || destination >= m_items.size() || source == destination) {
+        return;
+    }
+    m_items.move(source, destination);
+    m_itemsLayout->removeWidget(item);
+    m_itemsLayout->insertWidget(destination, item);
+    updateMoveActions();
+    m_itemsScrollArea->ensureWidgetVisible(item);
+    markDirty();
+}
+
+void MainWindow::updateMoveActions()
+{
+    for (int index = 0; index < m_items.size(); ++index) {
+        m_items[index]->setMoveAvailability(index > 0, index + 1 < m_items.size());
     }
 }
 
@@ -733,6 +843,7 @@ void MainWindow::removeItem(TodoItemWidget *item)
     m_items.removeAt(index);
     m_itemsLayout->removeWidget(item);
     item->deleteLater();
+    updateMoveActions();
     applyScale();
     markDirty();
 }
@@ -758,25 +869,39 @@ void MainWindow::updateWindowTitle()
 void MainWindow::updateStatusMessage(const QString &message)
 {
     if (!message.isEmpty()) {
-        statusBar()->showMessage(message, 4000);
+        statusBar()->showMessage(message);
         return;
     }
 
     if (m_currentFile.isEmpty()) {
-        statusBar()->showMessage(tr("Unsaved list"));
+        statusBar()->showMessage(tr("Save once to choose a file and enable autosave."));
         return;
     }
 
-    statusBar()->showMessage(tr("Saved to %1").arg(m_currentFile));
+    statusBar()->showMessage(tr("Autosave on · Saved to %1").arg(m_currentFile));
 }
 
 void MainWindow::markDirty()
 {
     setDirty(true);
+    if (!m_currentFile.isEmpty()) {
+        updateStatusMessage(tr("Saving…"));
+        m_autosaveTimer->start();
+    }
+}
+
+void MainWindow::autosave()
+{
+    if (m_dirty && !m_currentFile.isEmpty()) {
+        saveToFile(m_currentFile, false);
+    }
 }
 
 void MainWindow::setDirty(bool dirty)
 {
+    if (!dirty) {
+        m_autosaveTimer->stop();
+    }
     if (m_dirty == dirty) {
         if (!dirty) {
             updateWindowTitle();
@@ -793,7 +918,12 @@ void MainWindow::setDirty(bool dirty)
 
 bool MainWindow::maybeSave()
 {
+    m_autosaveTimer->stop();
     if (!m_dirty) {
+        return true;
+    }
+
+    if (!m_currentFile.isEmpty() && saveToFile(m_currentFile, false)) {
         return true;
     }
 
@@ -846,7 +976,15 @@ bool MainWindow::saveToFile(const QString &path, bool showErrors)
     for (const TodoItemWidget *item : m_items) {
         QJsonObject entry;
         entry.insert(QStringLiteral("text"), item->text());
-        entry.insert(QStringLiteral("completed"), item->isCompleted());
+        entry.insert(QStringLiteral("type"), item->isLabel() ? QStringLiteral("label") : QStringLiteral("checkbox"));
+        if (!item->textFormat().isEmpty()) {
+            entry.insert(QStringLiteral("format"), item->textFormat());
+        }
+        if (item->isLabel()) {
+            entry.insert(QStringLiteral("alignment"), item->isTextCentered() ? QStringLiteral("center") : QStringLiteral("left"));
+        } else {
+            entry.insert(QStringLiteral("completed"), item->isCompleted());
+        }
         itemsArray.append(entry);
     }
 
@@ -855,21 +993,30 @@ bool MainWindow::saveToFile(const QString &path, bool showErrors)
     root.insert(QStringLiteral("items"), itemsArray);
     root.insert(QStringLiteral("theme"), themeToJson());
 
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile file(path);
+    auto reportFailure = [&]() {
+        updateStatusMessage(tr("Save failed: %1. Right-click → List → Save or Save As to retry.").arg(file.errorString()));
         if (showErrors) {
-            QMessageBox::critical(this, tr("Save Failed"), tr("Could not write %1").arg(path));
+            QMessageBox::critical(this, tr("Save Failed"), tr("Could not write %1\n%2").arg(path, file.errorString()));
         }
         return false;
+    };
+    if (!file.open(QIODevice::WriteOnly)) {
+        return reportFailure();
     }
 
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    file.close();
+    const QByteArray contents = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (file.write(contents) != contents.size()) {
+        return reportFailure();
+    }
+    if (!file.commit()) {
+        return reportFailure();
+    }
 
     m_currentFile = QFileInfo(path).absoluteFilePath();
     m_suggestedDirectory = QFileInfo(path).absolutePath();
     setDirty(false);
-    updateStatusMessage(tr("Saved to %1").arg(m_currentFile));
+    updateStatusMessage();
     return true;
 }
 
@@ -902,17 +1049,16 @@ bool MainWindow::loadFromFile(const QString &path)
         const QJsonObject item = value.toObject();
         addItem(item.value(QStringLiteral("text")).toString(),
                 item.value(QStringLiteral("completed")).toBool(),
-                false);
-    }
-
-    if (m_items.isEmpty()) {
-        addItem({}, false, false);
+                false,
+                item.value(QStringLiteral("type")).toString() == QStringLiteral("label"));
+        m_items.constLast()->setTextCentered(item.value(QStringLiteral("alignment")).toString(QStringLiteral("center")) != QStringLiteral("left"));
+        m_items.constLast()->setTextFormat(item.value(QStringLiteral("format")).toObject());
     }
 
     m_currentFile = QFileInfo(path).absoluteFilePath();
     m_suggestedDirectory = QFileInfo(path).absolutePath();
     setDirty(false);
-    updateStatusMessage(tr("Opened %1").arg(m_currentFile));
+    updateStatusMessage();
     m_pendingResizeToFitItems = true;
     QTimer::singleShot(0, this, &MainWindow::resizeWindowToFitItems);
     return true;
@@ -933,7 +1079,7 @@ void MainWindow::newList(bool promptToSave)
     m_currentFile.clear();
     addItem({}, false, false);
     setDirty(false);
-    updateStatusMessage(tr("New list"));
+    updateStatusMessage();
 }
 
 void MainWindow::openList()

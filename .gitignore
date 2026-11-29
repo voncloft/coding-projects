@@ -81,3 +81,6 @@ Thumbs.db
 
 # Independent Lights / Smarthome repository metadata
 Lights/.git/
+
+# Independent TodoList repository metadata
+/Todolist/.git/

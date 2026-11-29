@@ -4,21 +4,23 @@
 
 ## Features
 
-- Add checkboxes dynamically.
-- Show task text as labels instead of visible text boxes.
-- Edit the title and each task by double-clicking the label text.
-- Strike through the task text when a checkbox is checked.
-- Keep a remove button to the left of every checkbox row.
-- Auto-scale the note layout, fonts, and controls as the window is resized.
-- Use the `Format` button to change:
-  `Button Background`, `Button Foreground`, `Form Background`, `Form Foreground`,
-  `Checkbox Background`, `Checkbox Foreground`, `Strike-Through Foreground`,
-  `Button Font Size`, and `Form Font Size`.
-- Save the current color scheme as the app default from the format dialog so future launches reuse it automatically.
-- Close the window without being prompted to save. If the current list was opened from an existing file, closing autosaves back to that file. New/unsaved lists just close.
-- Remove a single checkbox row or remove all checked rows.
-- Save and reopen lists as `.json` files.
-- Launch from KDE's desktop `Create New` submenu or from Dolphin using `Create Todo List`.
+- Use right-click menus for all controls; the note has no Add, Remove, or Format buttons or menu bar.
+- Choose `Add Label` or `Add Checkbox` to insert a row at the clicked position, including between existing rows in a scrolled note.
+- Labels are plain headings such as `8AM` and `10AM`, centered by default with no checkbox. Right-click a label and toggle `Center Text` for left alignment.
+- Double-click a title, label, or task to edit its text.
+- Hold and drag any label or checkbox row to move it. The line shows where it will land. Labels and tasks move independently.
+- Right-click any row for editing, `Format Text`, `Move Up`, `Move Down`, or removal. Focus its text and use `Alt+Up` / `Alt+Down` for keyboard movement.
+- `Format Text` provides font family, size, bold/italic and other font settings, text color, and a reset to the note's formatting.
+- Right-click for `Color Scheme and Fonts...` to set the note background, foreground, checkbox colors, strike-through color, and base text size, or save the scheme as the default.
+- Text, checkboxes, and layout scale with the window. Custom fonts also scale while retaining their formatting.
+- Right-click and choose `Add Note` to open another independent note tab. Right-click a tab to add or close notes; double-click its title to rename it; drag tabs to reorder them.
+- Saved tabs reopen when the app is launched without a file argument. Each note retains its own title, theme, rows, formatting, and saved file.
+- Save a new note once using right-click → `List` → `Save` (or `Ctrl+S`) to choose its file. Edits, check marks, additions, removals, formatting, and row order then autosave after half a second.
+- Pending edits save when closing a note or replacing its document. New notes prompt to save before closing; failed saves keep the note open unless changes are explicitly discarded.
+- Atomic saves preserve the previous file if a write is interrupted or fails.
+- Checkboxes strike through completed tasks. Use the right-click `List` menu to uncheck all tasks or remove all checked rows.
+- Save and reopen `.json` files; older checklists remain compatible.
+- Launch from KDE's desktop `Create New` submenu or Dolphin's `Create Todo List` action.
 
 ## Project Layout
 
@@ -102,6 +104,8 @@ Saved lists are JSON files with the extension `.json`. The app still opens older
 - the list title
 - each item text
 - whether the item is checked
+- the row type (`checkbox` or `label`); older files without a type still load as checkboxes
+- each label's text alignment (`left` or `center`)
 - the active color theme
 
 ## Default Theme
@@ -112,3 +116,14 @@ The format dialog has two app-level theme actions:
 - `Clear Saved Default` removes that saved scheme and falls back to the built-in colors on future launches.
 
 When the app starts, it loads the saved default theme automatically. If you open a saved `.json` file that contains its own theme, that file theme takes precedence for that document.
+
+## Changelog
+
+### 2026-11-29
+
+- Replaced on-note controls with context menus, added insertion at the clicked row, and made all rows directly draggable.
+- Added per-row font/color settings, responsive centered labels, and independent note tabs with session restoration.
+- Added movable time/section labels and drag-and-drop ordering for all rows.
+- Added optional centered text for individual labels.
+- Added automatic saving for named files, visible save status, atomic writes, and protection against losing unsaved notes on close.
+- Added regression checks for ordering, labels, autosave, reopening, and save failures. Build with `-DBUILD_TESTING=ON`, then run `ctest --test-dir <build-directory> --output-on-failure`.

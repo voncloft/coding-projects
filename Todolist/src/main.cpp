@@ -1,4 +1,4 @@
-#include "MainWindow.h"
+#include "NotebookWindow.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -20,10 +20,12 @@ int main(int argc, char *argv[])
                                  QStringLiteral("Optional file or directory to open or use as the default save location."));
     parser.process(app);
 
-    MainWindow window;
+    NotebookWindow window;
     const QStringList args = parser.positionalArguments();
     if (!args.isEmpty()) {
-        window.loadTarget(args.constFirst());
+        window.addNote(args.constFirst());
+    } else {
+        window.restoreSession();
     }
 
     window.show();

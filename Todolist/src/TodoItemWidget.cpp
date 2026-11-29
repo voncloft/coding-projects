@@ -2,11 +2,18 @@
 #include "TodoItemWidget.h"
 
 #include <QCheckBox>
+#include <QAction>
+#include <QApplication>
+#include <QDrag>
 #include <QFont>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
-#include <QPushButton>
+#include <QColorDialog>
+#include <QFontDialog>
+#include <QMenu>
 #include <QSizePolicy>
 #include <QStyle>
 #include <QtMath>
@@ -76,12 +83,15 @@ private:
     QColor m_foreground = QColor(QStringLiteral("#2b241c"));
 };
 
-TodoItemWidget::TodoItemWidget(QWidget *parent)
+TodoItemWidget::TodoItemWidget(QWidget *parent, bool isLabel)
     : QWidget(parent)
     , m_checkBox(new ColorCheckBox(this))
     , m_textLabel(new EditableLabel(tr("Text (editable by double clicking)"), this))
-    , m_removeButton(new QPushButton(this))
+    , m_moveUpAction(new QAction(tr("Move Up"), this))
+    , m_moveDownAction(new QAction(tr("Move Down"), this))
+    , m_centerTextAction(new QAction(tr("Center Text"), this))
     , m_layout(new QHBoxLayout(this))
+    , m_isLabel(isLabel)
 {
     setObjectName(QStringLiteral("todoItem"));
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -91,21 +101,90 @@ TodoItemWidget::TodoItemWidget(QWidget *parent)
 
     m_checkBox->setToolTip(tr("Mark this item complete"));
     m_checkBox->setFixedSize(24, 24);
+    m_checkBox->setVisible(!m_isLabel);
 
     m_textLabel->setObjectName(QStringLiteral("todoText"));
     m_textLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_textLabel->setEditDialogTitle(tr("Edit Todo Item"));
     m_textLabel->setEditFieldLabel(tr("Task text:"));
-    m_textLabel->setToolTip(tr("Double-click to edit this item"));
+    m_textLabel->setToolTip(tr("Double-click to edit. Hold and drag to move. Right-click for formatting and removal."));
+    m_textLabel->setCursor(Qt::OpenHandCursor);
+    m_textLabel->setFocusPolicy(Qt::StrongFocus);
+    m_textLabel->installEventFilter(this);
+    m_checkBox->installEventFilter(this);
+    installEventFilter(this);
     m_textLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    if (m_isLabel) {
+        m_textLabel->setPlaceholderText(tr("Time or section label (double-click to edit)"));
+        m_textLabel->setEditDialogTitle(tr("Edit Label"));
+        m_textLabel->setEditFieldLabel(tr("Label text:"));
+        m_textLabel->setToolTip(tr("Drag to move this label. Right-click to edit, align, move, or remove it."));
+        m_textLabel->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+        m_textLabel->setCursor(Qt::OpenHandCursor);
+        m_textLabel->setFocusPolicy(Qt::StrongFocus);
+        m_textLabel->installEventFilter(this);
+    }
 
-    m_removeButton->setObjectName(QStringLiteral("removeButton"));
-    m_removeButton->setText(tr("Remove"));
-    m_removeButton->setToolTip(tr("Remove this checkbox"));
-    m_removeButton->setCursor(Qt::PointingHandCursor);
-    m_removeButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    m_moveUpAction->setShortcut(QKeySequence(QStringLiteral("Alt+Up")));
+    m_moveDownAction->setShortcut(QKeySequence(QStringLiteral("Alt+Down")));
+    for (QAction *action : {m_moveUpAction, m_moveDownAction}) {
+        action->setShortcutContext(Qt::WidgetShortcut);
+    }
+    connect(m_moveUpAction, &QAction::triggered, this, [this]() { emit moveRequested(this, -1); });
+    connect(m_moveDownAction, &QAction::triggered, this, [this]() { emit moveRequested(this, 1); });
+    m_centerTextAction->setCheckable(true);
+    m_centerTextAction->setChecked(m_isLabel);
+    auto *editAction = new QAction(m_isLabel ? tr("Edit Label...") : tr("Edit Checkbox..."), this);
+    auto *removeAction = new QAction(m_isLabel ? tr("Remove Label") : tr("Remove Checkbox"), this);
+    auto *moveSeparator = new QAction(this);
+    auto *removeSeparator = new QAction(this);
+    moveSeparator->setSeparator(true);
+    removeSeparator->setSeparator(true);
+    connect(editAction, &QAction::triggered, m_textLabel, &EditableLabel::beginEditing);
+    connect(removeAction, &QAction::triggered, this, [this]() { emit removeRequested(this); });
+    QList<QAction *> contextActions{editAction};
+    auto *formatMenu = new QMenu(tr("Format Text"), this);
+    formatMenu->addAction(tr("Font..."), this, [this]() {
+        QFont baseFont = m_textLabel->font();
+        baseFont.setPointSizeF(baseFont.pointSizeF() / m_scaleFactor);
+        bool accepted = false;
+        const QFont chosen = QFontDialog::getFont(&accepted, baseFont, this, tr("Font Settings"));
+        if (accepted) {
+            m_customFont = chosen;
+            m_hasCustomFont = true;
+            setScaleFactor(m_scaleFactor);
+            emit changed();
+        }
+    });
+    formatMenu->addAction(tr("Text Color..."), this, [this]() {
+        const QColor chosen = QColorDialog::getColor(m_customTextColor.isValid() ? m_customTextColor : m_theme.formForeground,
+                                                     this, tr("Text Color"));
+        if (chosen.isValid()) {
+            m_customTextColor = chosen;
+            updateVisualState();
+            emit changed();
+        }
+    });
+    formatMenu->addAction(tr("Use Note Formatting"), this, [this]() {
+        setTextFormat({});
+    });
+    contextActions.append(formatMenu->menuAction());
+    if (m_isLabel) {
+        contextActions.append(m_centerTextAction);
+        connect(m_centerTextAction, &QAction::toggled, this, [this](bool centered) {
+            m_textLabel->setAlignment((centered ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignVCenter);
+            emit changed();
+        });
+    }
+    contextActions.append({moveSeparator, m_moveUpAction, m_moveDownAction, removeSeparator, removeAction});
+    for (QWidget *surface : {static_cast<QWidget *>(this), static_cast<QWidget *>(m_textLabel), static_cast<QWidget *>(m_checkBox)}) {
+        surface->setContextMenuPolicy(Qt::CustomContextMenu);
+        surface->addActions(contextActions);
+        connect(surface, &QWidget::customContextMenuRequested, this, [this, surface](const QPoint &position) {
+            emit contextMenuRequested(this, surface->mapToGlobal(position));
+        });
+    }
 
-    m_layout->addWidget(m_removeButton, 0, Qt::AlignVCenter);
     m_layout->addWidget(m_checkBox, 0, Qt::AlignVCenter);
     m_layout->addWidget(m_textLabel, 1, Qt::AlignVCenter);
 
@@ -117,12 +196,87 @@ TodoItemWidget::TodoItemWidget(QWidget *parent)
         updateVisualState();
         emit changed();
     });
-    connect(m_removeButton, &QPushButton::clicked, this, [this]() {
-        emit removeRequested(this);
-    });
 
     setScaleFactor(1.0);
     updateVisualState();
+}
+
+bool TodoItemWidget::isLabel() const
+{
+    return m_isLabel;
+}
+
+bool TodoItemWidget::isTextCentered() const
+{
+    return m_isLabel && m_centerTextAction->isChecked();
+}
+
+void TodoItemWidget::setTextCentered(bool centered)
+{
+    if (m_isLabel) {
+        m_centerTextAction->setChecked(centered);
+    }
+}
+
+void TodoItemWidget::setMoveAvailability(bool canMoveUp, bool canMoveDown)
+{
+    m_moveUpAction->setEnabled(canMoveUp);
+    m_moveDownAction->setEnabled(canMoveDown);
+}
+
+QJsonObject TodoItemWidget::textFormat() const
+{
+    QJsonObject format;
+    if (m_hasCustomFont) {
+        format.insert(QStringLiteral("font"), m_customFont.toString());
+    }
+    if (m_customTextColor.isValid()) {
+        format.insert(QStringLiteral("color"), m_customTextColor.name());
+    }
+    return format;
+}
+
+void TodoItemWidget::setTextFormat(const QJsonObject &format)
+{
+    m_hasCustomFont = format.contains(QStringLiteral("font"))
+        && m_customFont.fromString(format.value(QStringLiteral("font")).toString())
+        && m_customFont.pointSizeF() > 0;
+    m_customTextColor = QColor(format.value(QStringLiteral("color")).toString());
+    setScaleFactor(m_scaleFactor);
+    emit changed();
+}
+
+bool TodoItemWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == this || watched == m_checkBox || watched == m_textLabel) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto *mouseEvent = static_cast<QMouseEvent *>(event);
+            if (mouseEvent->button() == Qt::LeftButton) {
+                m_dragStart = mouseEvent->position().toPoint();
+                if (watched != m_checkBox) {
+                    // Keep the initial coordinates on the pressed surface; an ignored
+                    // label press otherwise propagates to the row in different coordinates.
+                    static_cast<QWidget *>(watched)->setFocus(Qt::MouseFocusReason);
+                    return true;
+                }
+            }
+        } else if (event->type() == QEvent::MouseMove) {
+            auto *mouseEvent = static_cast<QMouseEvent *>(event);
+            if ((mouseEvent->buttons() & Qt::LeftButton)
+                && (mouseEvent->position().toPoint() - m_dragStart).manhattanLength() >= QApplication::startDragDistance()) {
+                QDrag drag(this);
+                auto *mimeData = new QMimeData;
+                mimeData->setData("application/x-von-todo-row", QByteArrayLiteral("row"));
+                drag.setMimeData(mimeData);
+                drag.setPixmap(grab());
+                drag.setHotSpot(static_cast<QWidget *>(watched)->mapTo(this, m_dragStart));
+                m_checkBox->setDown(false);
+                drag.exec(Qt::MoveAction);
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 QString TodoItemWidget::text() const
@@ -138,12 +292,12 @@ void TodoItemWidget::setText(const QString &text)
 
 bool TodoItemWidget::isCompleted() const
 {
-    return m_checkBox->isChecked();
+    return !m_isLabel && m_checkBox->isChecked();
 }
 
 void TodoItemWidget::setCompleted(bool completed)
 {
-    m_checkBox->setChecked(completed);
+    m_checkBox->setChecked(!m_isLabel && completed);
     updateVisualState();
 }
 
@@ -160,17 +314,12 @@ void TodoItemWidget::setScaleFactor(qreal scaleFactor)
     m_layout->setSpacing(qRound(12 * m_scaleFactor));
 
     m_checkBox->setFixedSize(qRound(24 * m_scaleFactor), qRound(24 * m_scaleFactor));
-
-    QFont removeFont = m_removeButton->font();
-    removeFont.setPointSizeF(m_theme.buttonFontSize * m_scaleFactor);
-    m_removeButton->setFont(removeFont);
-    const QFontMetrics removeMetrics(removeFont);
-    m_removeButton->setFixedWidth(qMax(qRound(110 * m_scaleFactor),
-                                       removeMetrics.horizontalAdvance(m_removeButton->text()) + qRound(28 * m_scaleFactor)));
-    m_removeButton->setMinimumHeight(qRound(36 * m_scaleFactor));
-
-    QFont textFont = m_textLabel->font();
-    textFont.setPointSizeF(m_theme.formFontSize * m_scaleFactor);
+    QFont textFont = m_hasCustomFont ? m_customFont : font();
+    textFont.setPointSizeF((m_hasCustomFont ? m_customFont.pointSizeF()
+                                         : m_theme.formFontSize + (m_isLabel ? 2.0 : 0.0)) * m_scaleFactor);
+    if (!m_hasCustomFont) {
+        textFont.setBold(m_isLabel);
+    }
     m_textLabel->setFont(textFont);
     m_textLabel->setMinimumHeight(qRound(30 * m_scaleFactor));
     setMinimumHeight(qRound(44 * m_scaleFactor));
@@ -188,42 +337,9 @@ void TodoItemWidget::setTheme(const TodoItemTheme &theme)
 
 void TodoItemWidget::refreshStyleSheet()
 {
-    const int indicatorSize = qRound(18 * m_scaleFactor);
-    const int removeVerticalPadding = qRound(6 * m_scaleFactor);
-    const int removeHorizontalPadding = qRound(10 * m_scaleFactor);
-    const QString removeHover = m_theme.buttonBackground.darker(108).name();
-    const QString removePressed = m_theme.buttonBackground.darker(118).name();
-    const QColor fadedText = blendedColor(m_theme.formForeground, m_theme.formBackground, 0.45);
     m_checkBox->setIndicatorColors(m_theme.checkboxBackground, m_theme.checkboxForeground);
-
-    setStyleSheet(QString(
-        "#todoItem { background: transparent; border: none; }"
-        "#removeButton {"
-        "  background: %1;"
-        "  color: %2;"
-        "  border: 2px solid %3;"
-        "  border-radius: 3px;"
-        "  padding: %4px %5px;"
-        "}"
-        "#removeButton:hover { background: %6; }"
-        "#removeButton:pressed { background: %7; }"
-        "#todoText {"
-        "  border: none;"
-        "  background: transparent;"
-        "  margin: 0;"
-        "}"
-    ).arg(m_theme.buttonBackground.name(),
-          m_theme.buttonForeground.name(),
-          m_theme.formForeground.name(),
-          QString::number(removeVerticalPadding),
-          QString::number(removeHorizontalPadding),
-          removeHover,
-          removePressed,
-          fadedText.name(),
-          QString::number(indicatorSize),
-          m_theme.checkboxBackground.name(),
-          m_theme.checkboxForeground.name(),
-          m_theme.strikeThroughForeground.name()));
+    setStyleSheet(QStringLiteral("#todoItem { background: transparent; border: none; }"
+                                 "#todoText { background: transparent; border: none; margin: 0; }"));
 }
 
 void TodoItemWidget::updateVisualState()
@@ -233,7 +349,7 @@ void TodoItemWidget::updateVisualState()
 
     QFont font = m_textLabel->font();
     font.setStrikeOut(false);
-    font.setItalic(placeholderVisible);
+    font.setItalic(placeholderVisible || (m_hasCustomFont && m_customFont.italic()));
     m_textLabel->setFont(font);
     m_textLabel->setStrikeThroughEnabled(completed);
     m_textLabel->setStrikeThroughColor(m_theme.strikeThroughForeground);
@@ -245,7 +361,7 @@ void TodoItemWidget::updateVisualState()
     } else if (placeholderVisible) {
         textColor = blendedColor(m_theme.formForeground, m_theme.formBackground, 0.45);
     } else {
-        textColor = m_theme.formForeground;
+        textColor = m_customTextColor.isValid() ? m_customTextColor : m_theme.formForeground;
     }
 
     QPalette palette = m_textLabel->palette();
