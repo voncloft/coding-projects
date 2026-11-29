@@ -16,16 +16,16 @@ int main(int argc, char *argv[])
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("A simple Qt6 todo list window with dynamic checkboxes."));
     parser.addHelpOption();
-    parser.addPositionalArgument(QStringLiteral("target"),
-                                 QStringLiteral("Optional file or directory to open or use as the default save location."));
+    parser.addPositionalArgument(QStringLiteral("targets"),
+                                 QStringLiteral("Optional files or directories to open in separate tabs."),
+                                 QStringLiteral("[targets...]"));
     parser.process(app);
 
     NotebookWindow window;
     const QStringList args = parser.positionalArguments();
+    window.restoreSession(args.isEmpty());
     if (!args.isEmpty()) {
-        window.addNote(args.constFirst());
-    } else {
-        window.restoreSession();
+        window.openNotes(args);
     }
 
     window.show();

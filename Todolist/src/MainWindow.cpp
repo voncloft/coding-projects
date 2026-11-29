@@ -117,23 +117,24 @@ MainWindow::MainWindow(QWidget *parent)
     newList(false);
 }
 
-void MainWindow::loadTarget(const QString &target)
+bool MainWindow::loadTarget(const QString &target)
 {
     const QString localPath = targetToLocalPath(target);
     if (localPath.isEmpty()) {
-        return;
+        return false;
     }
 
     const QFileInfo info(localPath);
     if (info.exists() && info.isFile()) {
-        loadFromFile(info.absoluteFilePath());
-        return;
+        return loadFromFile(info.absoluteFilePath());
     }
 
     if (info.exists() && info.isDir()) {
         m_suggestedDirectory = info.absoluteFilePath();
-        updateStatusMessage(tr("Save once to enable autosave. Default folder: %1").arg(m_suggestedDirectory));
+        updateStatusMessage(tr("New note. Separate files will save in %1").arg(m_suggestedDirectory));
+        return true;
     }
+    return false;
 }
 
 QString MainWindow::currentFile() const
@@ -143,7 +144,7 @@ QString MainWindow::currentFile() const
 
 QString MainWindow::noteTitle() const
 {
-    return displayTitle() + (m_dirty ? QStringLiteral(" *") : QString());
+    return displayTitle() + (m_dirty && !m_currentFile.isEmpty() ? QStringLiteral(" *") : QString());
 }
 
 bool MainWindow::prepareToClose()
@@ -154,6 +155,24 @@ bool MainWindow::prepareToClose()
 void MainWindow::editTitle()
 {
     m_titleLabel->beginEditing();
+}
+
+bool MainWindow::hasUnsavedChanges() const
+{
+    return m_dirty;
+}
+
+void MainWindow::flushPendingSave()
+{
+    m_autosaveTimer->stop();
+    autosave();
+}
+
+void MainWindow::sessionSaved()
+{
+    if (m_currentFile.isEmpty()) {
+        updateStatusMessage(tr("Saved automatically with your open notes. Save As creates a separate file."));
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -862,7 +881,7 @@ void MainWindow::clearItems()
 void MainWindow::updateWindowTitle()
 {
     const QString baseName = displayTitle();
-    const QString dirtySuffix = m_dirty ? QStringLiteral(" *") : QString();
+    const QString dirtySuffix = m_dirty && !m_currentFile.isEmpty() ? QStringLiteral(" *") : QString();
     setWindowTitle(QStringLiteral("%1%2 - Todo List").arg(baseName, dirtySuffix));
 }
 
@@ -874,7 +893,7 @@ void MainWindow::updateStatusMessage(const QString &message)
     }
 
     if (m_currentFile.isEmpty()) {
-        statusBar()->showMessage(tr("Save once to choose a file and enable autosave."));
+        statusBar()->showMessage(tr("This note stays in the app. Save As creates a separate file."));
         return;
     }
 
@@ -884,6 +903,7 @@ void MainWindow::updateStatusMessage(const QString &message)
 void MainWindow::markDirty()
 {
     setDirty(true);
+    emit documentChanged();
     if (!m_currentFile.isEmpty()) {
         updateStatusMessage(tr("Saving…"));
         m_autosaveTimer->start();
@@ -951,7 +971,13 @@ bool MainWindow::save()
         return saveAs();
     }
 
-    return saveToFile(m_currentFile);
+    const bool saved = saveToFile(m_currentFile);
+    if (saved) {
+        QSettings settings;
+        settings.setValue(QStringLiteral("files/lastSaveDirectory"), QFileInfo(m_currentFile).absolutePath());
+        settings.sync();
+    }
+    return saved;
 }
 
 bool MainWindow::saveAs()
@@ -966,10 +992,16 @@ bool MainWindow::saveAs()
         return false;
     }
 
-    return saveToFile(normalizedJsonSavePath(filePath));
+    const bool saved = saveToFile(normalizedJsonSavePath(filePath));
+    if (saved) {
+        QSettings settings;
+        settings.setValue(QStringLiteral("files/lastSaveDirectory"), QFileInfo(m_currentFile).absolutePath());
+        settings.sync();
+    }
+    return saved;
 }
 
-bool MainWindow::saveToFile(const QString &path, bool showErrors)
+QJsonObject MainWindow::documentState() const
 {
     QJsonArray itemsArray;
 
@@ -992,7 +1024,11 @@ bool MainWindow::saveToFile(const QString &path, bool showErrors)
     root.insert(QStringLiteral("title"), m_titleLabel->value());
     root.insert(QStringLiteral("items"), itemsArray);
     root.insert(QStringLiteral("theme"), themeToJson());
+    return root;
+}
 
+bool MainWindow::saveToFile(const QString &path, bool showErrors)
+{
     QSaveFile file(path);
     auto reportFailure = [&]() {
         updateStatusMessage(tr("Save failed: %1. Right-click → List → Save or Save As to retry.").arg(file.errorString()));
@@ -1005,7 +1041,7 @@ bool MainWindow::saveToFile(const QString &path, bool showErrors)
         return reportFailure();
     }
 
-    const QByteArray contents = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    const QByteArray contents = QJsonDocument(documentState()).toJson(QJsonDocument::Indented);
     if (file.write(contents) != contents.size()) {
         return reportFailure();
     }
@@ -1014,9 +1050,9 @@ bool MainWindow::saveToFile(const QString &path, bool showErrors)
     }
 
     m_currentFile = QFileInfo(path).absoluteFilePath();
-    m_suggestedDirectory = QFileInfo(path).absolutePath();
     setDirty(false);
     updateStatusMessage();
+    emit documentChanged();
     return true;
 }
 
@@ -1036,7 +1072,14 @@ bool MainWindow::loadFromFile(const QString &path)
         return false;
     }
 
-    const QJsonObject root = document.object();
+    restoreDocument(document.object(), QFileInfo(path).absoluteFilePath(), false);
+    return true;
+}
+
+void MainWindow::restoreDocument(const QJsonObject &root, const QString &filePath, bool dirty)
+{
+    m_autosaveTimer->stop();
+    m_currentFile.clear();
     loadThemeFromJson(root.value(QStringLiteral("theme")).toObject());
     clearItems();
     {
@@ -1055,13 +1098,15 @@ bool MainWindow::loadFromFile(const QString &path)
         m_items.constLast()->setTextFormat(item.value(QStringLiteral("format")).toObject());
     }
 
-    m_currentFile = QFileInfo(path).absoluteFilePath();
-    m_suggestedDirectory = QFileInfo(path).absolutePath();
-    setDirty(false);
+    m_currentFile = filePath;
+    setDirty(dirty);
     updateStatusMessage();
+    if (dirty && !m_currentFile.isEmpty()) {
+        m_autosaveTimer->start();
+    }
     m_pendingResizeToFitItems = true;
     QTimer::singleShot(0, this, &MainWindow::resizeWindowToFitItems);
-    return true;
+    emit documentChanged();
 }
 
 void MainWindow::newList(bool promptToSave)
@@ -1084,21 +1129,15 @@ void MainWindow::newList(bool promptToSave)
 
 void MainWindow::openList()
 {
-    if (!maybeSave()) {
-        return;
-    }
-
-    const QString filePath = QFileDialog::getOpenFileName(
+    const QStringList filePaths = QFileDialog::getOpenFileNames(
         this,
-        tr("Open Todo List"),
+        tr("Open Notes"),
         defaultDirectory(),
         tr("JSON Files (*.json *.todo.json);;All Files (*)"));
 
-    if (filePath.isEmpty()) {
-        return;
+    if (!filePaths.isEmpty()) {
+        emit openNotesRequested(filePaths);
     }
-
-    loadFromFile(filePath);
 }
 
 void MainWindow::uncheckAll()
@@ -1154,6 +1193,14 @@ QString MainWindow::displayTitle() const
 
 QString MainWindow::defaultDirectory() const
 {
+    if (m_currentFile.isEmpty() && !m_suggestedDirectory.isEmpty() && QFileInfo(m_suggestedDirectory).isDir()) {
+        return m_suggestedDirectory;
+    }
+    QSettings settings;
+    const QString lastSaved = settings.value(QStringLiteral("files/lastSaveDirectory")).toString();
+    if (!lastSaved.isEmpty() && QFileInfo(lastSaved).isDir()) {
+        return lastSaved;
+    }
     if (!m_currentFile.isEmpty()) {
         return QFileInfo(m_currentFile).absolutePath();
     }

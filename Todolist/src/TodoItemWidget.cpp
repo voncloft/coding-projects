@@ -371,10 +371,12 @@ void TodoItemWidget::updateVisualState()
     m_textLabel->setPalette(palette);
 
     m_textLabel->setStyleSheet(QString(
+        "#todoText {"
         "color: %1;"
         "background: transparent;"
         "border: none;"
         "margin: 0;"
+        "}"
     ).arg(textColor.name()));
 
     m_textLabel->setProperty("completed", completed);

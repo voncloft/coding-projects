@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QMainWindow>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 class QResizeEvent;
@@ -23,15 +24,22 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
-    void loadTarget(const QString &target);
+    bool loadTarget(const QString &target);
     QString currentFile() const;
     QString noteTitle() const;
     bool prepareToClose();
     void editTitle();
+    QJsonObject documentState() const;
+    void restoreDocument(const QJsonObject &document, const QString &filePath, bool dirty);
+    bool hasUnsavedChanges() const;
+    void flushPendingSave();
+    void sessionSaved();
 
 signals:
     void addNoteRequested();
     void closeNoteRequested();
+    void openNotesRequested(const QStringList &paths);
+    void documentChanged();
 
 protected:
     void closeEvent(QCloseEvent *event) override;

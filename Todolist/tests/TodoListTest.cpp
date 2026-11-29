@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLayout>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QMenu>
 #include <QPushButton>
@@ -24,6 +25,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -331,7 +333,7 @@ private slots:
         MainWindow window;
         window.show();
         rows(window)[0]->setText("first task");
-        QVERIFY(window.statusBar()->currentMessage().contains("Save once"));
+        QVERIFY(window.statusBar()->currentMessage().contains("separate file"));
         QTimer::singleShot(0, [path]() {
             auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
             QVERIFY(dialog);
@@ -469,10 +471,122 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(restoredTabs->currentWidget(), "closeNoteRequested"));
         QCOMPARE(restoredTabs->count(), 2);
     }
+
+    void fiveDraftNotesRestoreContentsOrderAndSelection()
+    {
+        NotebookWindow notebook;
+        for (int index = 0; index < 5; ++index) {
+            notebook.addNote();
+            auto *note = qobject_cast<MainWindow *>(notebook.findChild<QTabWidget *>()->currentWidget());
+            note->findChild<EditableLabel *>("titleLabel")->setValue(QString("Note %1").arg(index + 1));
+            rows(*note)[0]->setText(QString("task %1").arg(index + 1));
+            rows(*note)[0]->setCompleted(index % 2 == 0);
+            addLabel(*note, QString("%1AM").arg(index + 7));
+            rows(*note)[1]->setTextCentered(index != 2);
+            rows(*note)[1]->setTextFormat({{"color", "#123456"}});
+        }
+        notebook.show();
+        auto *tabs = notebook.findChild<QTabWidget *>();
+        tabs->tabBar()->moveTab(4, 1);
+        tabs->setCurrentIndex(3);
+        const QString session = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath("session.json");
+        QTRY_COMPARE_WITH_TIMEOUT(document(session)["tabs"].toArray().size(), 5, 2000);
+        auto *first = qobject_cast<MainWindow *>(tabs->widget(0));
+        rows(*first)[0]->setText("another edit while the note is already dirty");
+        QTRY_COMPARE_WITH_TIMEOUT(document(session)["tabs"].toArray()[0].toObject()["document"].toObject()["items"].toArray()[0].toObject()["text"].toString(), QString("another edit while the note is already dirty"), 2000);
+        QList<QJsonObject> expected;
+        for (int index = 0; index < 5; ++index)
+            expected.append(qobject_cast<MainWindow *>(tabs->widget(index))->documentState());
+        QTimer::singleShot(0, []() {
+            if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                dialog->button(QMessageBox::Cancel)->click();
+        });
+        QVERIFY(notebook.close());
+        NotebookWindow restored;
+        restored.restoreSession();
+        auto *restoredTabs = restored.findChild<QTabWidget *>();
+        QCOMPARE(restoredTabs->count(), 5);
+        QCOMPARE(restoredTabs->currentIndex(), 3);
+        for (int index = 0; index < 5; ++index) {
+            auto *note = qobject_cast<MainWindow *>(restoredTabs->widget(index));
+            QVERIFY(note->currentFile().isEmpty());
+            QCOMPARE(note->documentState(), expected[index]);
+        }
+    }
+
+    void openingMultipleFilesKeepsCurrentDraft()
+    {
+        QTemporaryDir directory;
+        const QString first = directory.filePath("first.json");
+        const QString second = directory.filePath("second.json");
+        QVERIFY(QFile::rename(fixture(directory, {QJsonObject{{"text", "first file"}}}), first));
+        QVERIFY(QFile::rename(fixture(directory, {QJsonObject{{"text", "second file"}}}), second));
+        NotebookWindow notebook;
+        notebook.addNote();
+        notebook.show();
+        auto *tabs = notebook.findChild<QTabWidget *>();
+        auto *draft = qobject_cast<MainWindow *>(tabs->currentWidget());
+        rows(*draft)[0]->setText("keep this unsaved draft");
+        QTimer::singleShot(0, [&]() {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            QCOMPARE(dialog->fileMode(), QFileDialog::ExistingFiles);
+            dialog->setDirectory(directory.path());
+            auto *names = dialog->findChild<QLineEdit *>("fileNameEdit");
+            QVERIFY(names);
+            names->setText(QStringLiteral("\"first.json\" \"second.json\""));
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        action(*draft, "&Open...")->trigger();
+        QCOMPARE(tabs->count(), 3);
+        QCOMPARE(tabs->widget(0), draft);
+        QCOMPARE(rows(*draft)[0]->text(), QString("keep this unsaved draft"));
+        QCOMPARE(qobject_cast<MainWindow *>(tabs->widget(1))->currentFile(), first);
+        QCOMPARE(qobject_cast<MainWindow *>(tabs->widget(2))->currentFile(), second);
+        notebook.openNotes({first});
+        QCOMPARE(tabs->count(), 3);
+        QCOMPARE(tabs->currentIndex(), 1);
+    }
+
+    void remembersSavedFolderForNewNotes()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath("saved.json");
+        MainWindow note;
+        rows(note)[0]->setText("saved here");
+        QTimer::singleShot(0, [path]() {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        action(note, "&Save")->trigger();
+        QCOMPARE(QSettings().value("files/lastSaveDirectory").toString(), directory.path());
+        MainWindow newNote;
+        for (const QString &name : {QString("&Open..."), QString("Save &As...")}) {
+            QTimer::singleShot(0, [&]() {
+                auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                QCOMPARE(dialog->directory().absolutePath(), directory.path());
+                dialog->reject();
+            });
+            action(newNote, name)->trigger();
+        }
+        QTemporaryDir anotherDirectory;
+        const QString otherPath = fixture(anotherDirectory, {QJsonObject{{"text", "other file"}}});
+        MainWindow other;
+        other.loadTarget(otherPath);
+        rows(other)[0]->setCompleted(true);
+        QTRY_VERIFY_WITH_TIMEOUT(document(otherPath)["items"].toArray()[0].toObject()["completed"].toBool(), 2000);
+        QCOMPARE(QSettings().value("files/lastSaveDirectory").toString(), directory.path());
+    }
 };
 
 int main(int argc, char **argv)
 {
+    QTemporaryDir profile;
+    qputenv("XDG_CONFIG_HOME", profile.filePath("config").toUtf8());
+    qputenv("XDG_DATA_HOME", profile.filePath("data").toUtf8());
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     app.setOrganizationName("TodoListTests");

@@ -87,8 +87,10 @@ void EditableLabel::setStrikeThroughThickness(qreal thickness)
 void EditableLabel::beginEditing()
 {
     bool accepted = false;
+    // Use the window's native editor palette/font, not the label's note colors
+    // and transparent stylesheet, which can make text unreadable in dark themes.
     const QString updatedValue = QInputDialog::getText(
-        this,
+        window(),
         m_editDialogTitle,
         m_editFieldLabel,
         QLineEdit::Normal,

@@ -14,9 +14,11 @@
 - Right-click for `Color Scheme and Fonts...` to set the note background, foreground, checkbox colors, strike-through color, and base text size, or save the scheme as the default.
 - Text, checkboxes, and layout scale with the window. Custom fonts also scale while retaining their formatting.
 - Right-click and choose `Add Note` to open another independent note tab. Right-click a tab to add or close notes; double-click its title to rename it; drag tabs to reorder them.
-- Saved tabs reopen when the app is launched without a file argument. Each note retains its own title, theme, rows, formatting, and saved file.
-- Save a new note once using right-click → `List` → `Save` (or `Ctrl+S`) to choose its file. Edits, check marks, additions, removals, formatting, and row order then autosave after half a second.
-- Pending edits save when closing a note or replacing its document. New notes prompt to save before closing; failed saves keep the note open unless changes are explicitly discarded.
+- All open tabs reopen on a normal launch, including notes without separate files. The app remembers contents, titles, formatting, check marks, tab order, and the selected tab.
+- The whole session saves automatically after changes and when the app closes. Closing a window with five notes restores those same five notes next time, without requiring five separate Save operations.
+- Use right-click → `List` → `Save` or `Save As` to store a note as a separate JSON file. These files also autosave after edits. Open and Save dialogs remember the last folder chosen for a successful save.
+- `Open` supports selecting multiple files and adds them in separate tabs, preserving the current note. Selecting an already open file activates its tab.
+- Explicitly closing an individual note or replacing its document still offers Save/Discard/Cancel for changes without a saved file. Closing the whole app preserves those changes in the session instead.
 - Atomic saves preserve the previous file if a write is interrupted or fails.
 - Checkboxes strike through completed tasks. Use the right-click `List` menu to uncheck all tasks or remove all checked rows.
 - Save and reopen `.json` files; older checklists remain compatible.
@@ -121,6 +123,8 @@ When the app starts, it loads the saved default theme automatically. If you open
 
 ### 2026-11-29
 
+- Added full session restoration for named and unnamed notes, multiple-file opening into tabs, and persistence of the last save folder.
+- Fixed label/task/title editors inheriting note colors and transparent styling; input dialogs now use the desktop theme's readable colors and font.
 - Replaced on-note controls with context menus, added insertion at the clicked row, and made all rows directly draggable.
 - Added per-row font/color settings, responsive centered labels, and independent note tabs with session restoration.
 - Added movable time/section labels and drag-and-drop ordering for all rows.
