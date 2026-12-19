@@ -1,0 +1,15 @@
+PASS wood production is capped by real trees
+PASS small extraction ticks preserve partial tree yield
+PASS full input buffer does not harvest any trees
+PASS two plantations cannot double spend the same tree
+PASS regrowth waits for exact game-time deadline
+PASS paused or backward clock cannot accelerate regrowth
+PASS save and load preserve deadlines and remaining wood
+PASS new building reusing an ID cannot inherit old wood
+PASS roads and buildings cancel regrowth at occupied spots
+PASS full tree buffer or missing asset retries without losing tree
+PASS restore command works while harvesting is suspended
+PASS regrowth work is bounded and all records eventually visited
+PASS expanded forests cannot overflow the game's resource scaling
+PASS corrupt save is rejected rather than silently resetting forest
+All 14 behavioral tests passed.

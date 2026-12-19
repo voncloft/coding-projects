@@ -1,0 +1,6 @@
+# Rebuildable mod binaries and compiler caches
+forestry_mod/dist/
+**/bin/
+**/obj/
+__pycache__/
+*.py[cod]

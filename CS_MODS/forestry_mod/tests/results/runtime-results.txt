@@ -1,0 +1,62 @@
+PASS Harmony patches installed against current game methods
+PASS native tree prefab available
+Tree asset: Tree2
+Building prefabs: 3911
+DLC extractor: Tree Plantation Alder 01
+Zoned extractor: Forestry 3x3 Forest
+Test ground (1000.0, 60.0, 1000.0) water 0
+PASS native DLC extractor created
+PASS test tree 0 created
+PASS test tree 0 is mature and unobstructed
+PASS test tree 1 created
+PASS test tree 1 is mature and unobstructed
+PASS test tree 2 created
+PASS test tree 2 is mature and unobstructed
+PASS test tree 3 created
+PASS test tree 3 is mature and unobstructed
+PASS test tree 4 created
+PASS test tree 4 is mature and unobstructed
+PASS test tree 5 created
+PASS test tree 5 is mature and unobstructed
+PASS test tree 6 created
+PASS test tree 6 is mature and unobstructed
+PASS test tree 7 created
+PASS test tree 7 is mature and unobstructed
+PASS test tree 8 created
+PASS test tree 8 is mature and unobstructed
+PASS test tree 9 created
+PASS test tree 9 is mature and unobstructed
+PASS test tree 10 created
+PASS test tree 10 is mature and unobstructed
+PASS test tree 11 created
+PASS test tree 11 is mature and unobstructed
+PASS spatial search finds exactly the 12 test trees
+PASS DLC stock query reflects finite trees
+PASS patched native ProduceGoods makes logs from harvested trees
+PASS native production eventually consumes all mature trees
+PASS native production stops after forest and harvested stock are exhausted
+DLC production tested through real Harmony-patched ProduceGoods.
+PASS harvest removed actual TreeManager instances
+PASS harvested tree 29871 no longer exists
+PASS harvested tree 4981 no longer exists
+PASS harvested tree 183782 no longer exists
+PASS harvested tree 135911 no longer exists
+PASS harvested tree 99538 no longer exists
+PASS harvested tree 78325 no longer exists
+PASS harvested tree 51124 no longer exists
+PASS harvested tree 127182 no longer exists
+PASS harvested tree 138436 no longer exists
+PASS harvested tree 75108 no longer exists
+PASS harvested tree 125651 no longer exists
+PASS harvested tree 11150 no longer exists
+PASS all removed trees have persisted regrowth records
+PASS in-engine save-data roundtrip preserves trees
+PASS native trees do not return before deadline
+PASS native trees return at deadline
+PASS real map tree count restored
+PASS regrown trees are mature and harvestable again
+PASS zoned path returns requested 100-unit resource steps
+PASS zoned path removes only two trees for 1.5 tonnes
+PASS zoned path preserves unused half-tonne
+PASS restore-before-uninstall returns harvested map trees
+ALL RUNTIME TESTS PASSED (55)
