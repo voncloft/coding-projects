@@ -84,3 +84,6 @@ Lights/.git/
 
 # Independent TodoList repository metadata
 /Todolist/.git/
+
+# Independent Cities: Skylines mods repository metadata
+/CS_MODS/.git/
